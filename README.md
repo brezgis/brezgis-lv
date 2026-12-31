@@ -1,10 +1,21 @@
-# Brezgi — a Latvian village through time
+# Brezgi, a Latvian village through time
 
-![The ~AD 950 scene: a Latgalian farmstead on the Gauja terrace, with the era timeline below](docs/screenshot.png)
+This is a digital twin of the landscape around the Brezgi farmstead in Taurene, Latvia, shown at six moments from the end
+of the last ice age to 2025. You fly or walk through it in the browser.
 
-An interactive Three.js reconstruction of the landscape around the Brezgi
-farmstead site in **Taurenes pagasts** (formerly Nēķenes pagasts / Nötkenshof),
-Vidzeme, Latvia — the same spot of earth shown at six moments in time:
+**Step in at [lv.brezgis.com](https://lv.brezgis.com).**
+
+![The same spot at Brezgi in AD 50, 950, 1860 and 2025, as the timeline moves along](docs/demo.webp)
+
+> *“Senāk mežos te ganījās tauri. Izzuda tauri, tik palika vārds”*
+> Kārlis Bormanis, 1925
+
+| | |
+|---|---|
+| ![An Early Iron Age farm by the river with a fire burning](docs/farm.webp) | ![Gliding over a wattle fence to a log storehouse on posts](docs/yard.webp) |
+| Around AD 50, a small farm keeps its fire going beside the Gauja. | Around AD 950, a wattle fence rings the log houses of a Latgalian farmstead. |
+| ![Gliding low over the river towards the wooded bank](docs/river.webp) | ![The old manor house with its red roof, behind a field of grain](docs/manor.webp) |
+| You can fly low over the river and watch the trees reflected in it. | In 1860 the old manor house of Nēķens looks out over fields of grain. |
 
 | Era | Scene |
 |---|---|
@@ -12,8 +23,25 @@ Vidzeme, Latvia — the same spot of earth shown at six moments in time:
 | ~AD 50 | A small Early Iron Age farm with burn plots and stone-ringed graves, aurochs in the forest meadows |
 | ~AD 950 | A Latgalian farmstead, modelled on the Āraiši lake-fortress evidence |
 | 1860 | The Brezgi viensēta under Nēķens manor, the mill pond and the old highway over Brežģa kalns |
-| 1935 | Taurene, independent Latvia — farms after agrarian reform, the old palace a clinic |
+| 1935 | Taurene, in independent Latvia, with farms from the agrarian reform and the old palace as a clinic |
 | 2025 | Surveyed woodland and buildings, the Brežģa kalns tower and modern parish |
+
+Each era has a short story with its sources, and **Look here** buttons that glide to its best sights. The whole interface,
+including every era story, is in Latvian and English. The long **Chronicle & sources**, in the menu at the top right, is in
+English.
+
+## Controls
+
+| Key | What it does |
+|---|---|
+| click the landscape | capture the mouse, then move it to look (Esc frees it) |
+| `W` `A` `S` `D` or arrows | fly |
+| `Space` · `Shift` · wheel | rise · descend · change the flying speed |
+| `V` or the Walk button | switch to walking, where Shift sprints and Space jumps |
+| `1`–`6` or `[` `]` | travel in time |
+| `M` | open the map |
+
+On a touch screen, drag the landscape to look and use the on-screen buttons to move.
 
 ## Real geography
 
@@ -36,15 +64,25 @@ Vidzeme, Latvia — the same spot of earth shown at six moments in time:
   maps and the survey put them. See `research/historical-maps-audit.md`.
 - **Animals**: freely licensed models (`assets-src/animals/SOURCES.md`). The
   mammals are rigged and walk, graze and run.
-- Buildings, vegetation and sound are generated procedurally. Everything is
-  embedded in the offline artifact, and the finished scene fetches nothing.
 
-## Build & run
+The buildings, vegetation and sound are generated procedurally.
 
-```bash
+The six scenes combine mapped geography with historical interpretation. The central farm is staged near Taurene, and it is
+not a surveyed ancestral house at Brezģis. The modern era is an interpretation of 2025 made from inputs of 2019, 2020 and
+2026. Each era explains its evidence, and [the accuracy review](research/accuracy-review.md) goes further.
+
+## Run it
+
+```sh
+git clone https://github.com/brezgis/brezgis-lv.git
+cd brezgis-lv
 npm install
-node build.mjs                 # bundle -> artifact/brezgi-taurene.html
+node build.mjs     # bundles the page into artifact/
+node serve.mjs     # open http://localhost:4119
 ```
+
+<details>
+<summary>Rebuilding the terrain from the laser survey</summary>
 
 The baked data is checked in. To rebuild it from the survey (about 30 GB of
 downloads, reduced tile by tile to about 2 GB of rasters, Python with numpy,
@@ -63,30 +101,10 @@ python3 data/bake-ortho.py       # 2025 ground texture -> src/sat2025.js
 node data/bake-animals.mjs       # models -> src/animal-assets.js
 ```
 
-Open `artifact/brezgi-taurene.html` straight from disk (everything is inlined
-into that one file), or run `node serve.mjs` and visit
-`http://localhost:4119`.
+</details>
 
-A short welcome card gives the context while the landscape builds (about 6 s
-on a fast desktop); when it is ready the landscape shows through the card and
-**Step in** (or Enter) opens the world. The other five eras are prepared in
-the background, so switching eras later is quick. Language, sound and the
-**Chronicle & sources** sit in the menu at the top right; the Chronicle is
-also linked from each era's "Read more". The whole interface, including every era story, is in
-Latvian and English (the long Chronicle is English). Each era's story opens
-with a short lead ("Read more" for the rest). Superscript numbers show their
-source on hover, and **Look here** buttons glide to the era's best sights.
-
-**Controls**: click the landscape to capture the mouse, then move it to look.
-**WASD or arrow keys** start flying. Space rises, Shift descends, and the wheel
-adjusts flying speed. **V** or the Walk button switches to walking (Shift
-sprints; Space jumps). Double-tap Space toggles flight; Escape frees the mouse.
-Keys **1–6** or **[ ]** travel in time; **M** opens the map. On touch screens,
-drag the landscape to look and use the on-screen direction and elevation buttons.
-
-The six scenes combine mapped geography with historical interpretation. The
-central farm is staged near Taurene; it is not a surveyed ancestral house at
-Brezģis. Each era explains its evidence. See [the accuracy review](research/accuracy-review.md).
+<details>
+<summary>Tests and verification screenshots</summary>
 
 ```bash
 npm test             # hydrology invariants, rebuild, render all eras, geometry and desktop/touch input
@@ -101,16 +119,24 @@ Browser checks use `/usr/bin/google-chrome`; `CHROME_PATH` overrides that path
 for `npm test`. Screenshots and the test report go into a fresh directory under
 the system temporary directory, printed by the test runner.
 
-See [the item audit](docs/item-audit.md) for the latest environment/asset changes
-and their remaining limits. The modern era is a 2025 interpretation using mixed
-2019/2020/2026 inputs, not a survey-grade capture of that year.
+The browser checks use `/usr/bin/google-chrome`, and `CHROME_PATH` overrides that path for `npm test`.
 
-## Graphics pipeline (third edition)
+```bash
+node data/shot2.mjs out.png "eraNow=2;view=muiza;time=0.9;wait=900"
+node data/dbg.mjs out.png "era=1;time=0.42;cam=-410,200,-16;tgt=-730,187,715;hide=clouds;probe=1"
+node data/walktest.mjs   # controls regression: arrows must walk
+node data/multishot.mjs outdir "name|era|camx,agl,camz|tgtx,agl,tgtz" ...   # several shots, one boot
+node data/profile.mjs 2 pagalms   # triangles and draw calls per scene branch
+```
 
-Rendering techniques adapted from LAAS (MIT,
-[Braffolk/fable5-world-demo](https://github.com/Braffolk/fable5-world-demo)),
-re-implemented for WebGL and re-tuned from its Estonian old-growth reference
-to Vidzeme species:
+</details>
+
+<details>
+<summary>How the graphics work</summary>
+
+The rendering techniques are adapted from LAAS (MIT,
+[Braffolk/fable5-world-demo](https://github.com/Braffolk/fable5-world-demo)). They are re-implemented for WebGL and re-tuned
+from its Estonian old-growth reference to the species of Vidzeme.
 
 - **Trees** — parametric branching grammar (tropisms, crown envelopes,
   whorled/spiral phyllotaxis) meshed as parallel-transport bark tubes with
@@ -134,27 +160,16 @@ to Vidzeme species:
   survey's own slopes (a relief texture) so ditches, banks and ramparts show,
   with 2 m ground along every shore and over the hillfort.
 
-## Verification screenshots
+</details>
 
-```bash
-node data/shot2.mjs out.png "eraNow=2;view=muiza;time=0.9;wait=900"
-node data/dbg.mjs out.png "era=1;time=0.42;cam=-410,200,-16;tgt=-730,187,715;hide=clouds;probe=1"
-node data/walktest.mjs   # controls regression: arrows must walk
-node data/multishot.mjs outdir "name|era|camx,agl,camz|tgtx,agl,tgtz" ...   # several shots, one boot
-node data/profile.mjs 2 pagalms   # triangles and draw calls per scene branch
-```
+The cited research notes live in [`research/`](research/), and the write-up with its sources is [`WRITEUP.md`](WRITEUP.md).
 
-(Headless Chrome throttles requestAnimationFrame, hence the instant-jump hooks
-on `window.__sim`.)
+## Credits and licences
 
-## Research
+The code is [MIT licensed](LICENSE). The data keeps its own terms.
 
-Cited research notes live in `research/`; the interpretive write-up with
-sources is `WRITEUP.md` and is embedded in the app under **Chronicle & sources** (top-right menu).
-
-## License
-
-The code is [MIT](LICENSE). The embedded data keeps its own terms: LĢIA laser
-survey and orthophotos (CC BY 4.0), Sentinel-2 cloudless by EOX (CC BY 4.0),
-OpenStreetMap (ODbL), and the animal models (CC0 and CC BY 3.0, listed with
-their authors in `assets-src/animals/SOURCES.md`).
+- The LĢIA laser survey and orthophotos are CC BY 4.0.
+- Sentinel-2 cloudless by EOX is CC BY 4.0.
+- OpenStreetMap data is ODbL.
+- The animal models are CC0 and CC BY 3.0, and are listed with their authors in
+  [`assets-src/animals/SOURCES.md`](assets-src/animals/SOURCES.md).

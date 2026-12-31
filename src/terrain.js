@@ -8,7 +8,7 @@ import { PADS, distToRoad, distToRoadEx, forestDensity, distToRiver, distToStrea
 import { RIVER, STREAM_CHANNELS, LAKE_SHORES, riverAt, streamAt, lakeAt, lakeShoreWavyAt, bankCharAt, bankCharFromQuery, confluenceAt, lakeShoreSignedDistAt, bedDropAt } from './riverzone.js';
 import { makeNoise, clamp, lerp, smoothstep, pointInPoly, MAX_ANISO } from './util.js';
 import { shoreBodies, shoreHeight, nearestShore, waterSampleOf } from './shore.js';
-import { SAT_JPEG_B64 } from './sat2025.js';
+import { satelliteImage } from './satellite.js';
 
 const noise = makeNoise(1907);
 const G = HM_GRID, SPAN = HM_SPAN, OX = HM_OFF_X, OZ = HM_OFF_Z;
@@ -40,12 +40,16 @@ const cellZ = (z) => (((z - OZ) / SPAN) + 0.5) * (G - 1);
       chan.samples.forEach((s, si) => {
         if (chan.lakeRun[si]) return;
         const cx = Math.round(cellX(s[0])), cy = Math.round(cellZ(s[1]));
+        const offX = (cx - cellX(s[0])) * CELL, offY = (cy - cellZ(s[1])) * CELL;
         for (let dy = -cr; dy <= cr; dy++) for (let dx = -cr; dx <= cr; dx++) {
           const gx = cx + dx, gy = cy + dy;
           if (gx < 0 || gy < 0 || gx >= G || gy >= G) continue;
-          const d = Math.hypot(dx * CELL + (cx - cellX(s[0])) * CELL, dy * CELL + (cy - cellZ(s[1])) * CELL);
+          const ex = dx * CELL + offX, ey = dy * CELL + offY, i = gy * G + gx;
+          // cheap rejection first; the margin keeps rounding from deciding
+          const lim = Math.min(R, dArr[i]) * 1.000001;
+          if (ex * ex + ey * ey > lim * lim) continue;
+          const d = Math.hypot(ex, ey);
           if (d > R) continue;
-          const i = gy * G + gx;
           if (dArr[i] > 1e8) touched.push(i);
           if (d < dArr[i]) { dArr[i] = d; lArr[i] = s[2]; wArr[i] = s[3]; }
         }
@@ -880,10 +884,21 @@ function paintJob(era) {
 // background preparation of an era's terrain colours (see main.js)
 function ensureSat() {
   if (satMaterial) return;
-  const tex = new THREE.TextureLoader().load(
-    'data:image/jpeg;base64,' + SAT_JPEG_B64,
-    (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.max(8, MAX_ANISO); t.needsUpdate = true; }
-  );
+  // meadow green until the photograph is there
+  const plain = document.createElement('canvas');
+  plain.width = plain.height = 1;
+  const g = plain.getContext('2d');
+  g.fillStyle = '#5a6640'; g.fillRect(0, 0, 1, 1);
+  const tex = new THREE.Texture(plain);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.max(8, MAX_ANISO); tex.needsUpdate = true;
+  const fetchPhoto = (tries) => satelliteImage().then((img) => {
+    tex.dispose();                        // the size changes, so the GPU copy is made anew
+    tex.image = img; tex.needsUpdate = true;
+  }).catch((e) => {
+    console.warn('[terrain]', e.message);
+    if (tries > 0) setTimeout(() => fetchPhoto(tries - 1), 5000);
+  });
+  fetchPhoto(5);
   satMaterial = makeSatMaterial(tex, true);
   satMaterialFine = makeSatMaterial(tex, false);
 }

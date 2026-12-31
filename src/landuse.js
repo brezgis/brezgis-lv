@@ -54,19 +54,30 @@ function bucketDist(m, x, z) {
 }
 {
   const x0 = HM_OFF_X - HM_SPAN / 2, z0 = HM_OFF_Z - HM_SPAN / 2;
+  // flat arrays, and the z part of each distance worked out once per row
+  const flat = (pts) => ({ x: Float64Array.from(pts, (p) => p[0]), z: Float64Array.from(pts, (p) => p[1]), z2: new Float64Array(pts.length) });
+  const riv = flat(RIVER_PTS), strm = flat(STREAMS.flatMap((s) => s.pts));
+  // nearest point of a set to every cell: its squared distance and index
+  const nearestIn = (set, x) => {
+    let bd = Infinity, best = -1;
+    const X = set.x, Z2 = set.z2;
+    for (let k = 0; k < X.length; k++) {
+      const dx = X[k] - x, d = dx * dx + Z2[k];
+      if (d < bd) { bd = d; best = k; }
+    }
+    nearestIn.d = bd;
+    return best;
+  };
   for (let gz = 0; gz < WD_N; gz++) {
     const z = z0 + gz * WD_RES;
+    for (const set of [riv, strm]) for (let k = 0; k < set.z.length; k++) { const dz = set.z[k] - z; set.z2[k] = dz * dz; }
     for (let gx = 0; gx < WD_N; gx++) {
       const x = x0 + gx * WD_RES;
       const i = gz * WD_N + gx;
-      for (const p of RIVER_PTS) {
-        const d = (p[0] - x) * (p[0] - x) + (p[1] - z) * (p[1] - z);
-        if (d < wdRiver[i]) { wdRiver[i] = d; wdLevel[i] = p[2]; }
-      }
-      for (const s of STREAMS) for (const p of s.pts) {
-        const d = (p[0] - x) * (p[0] - x) + (p[1] - z) * (p[1] - z);
-        if (d < wdStream[i]) wdStream[i] = d;
-      }
+      const k = nearestIn(riv, x);
+      if (nearestIn.d < wdRiver[i]) { wdRiver[i] = nearestIn.d; wdLevel[i] = RIVER_PTS[k][2]; }
+      nearestIn(strm, x);
+      if (nearestIn.d < wdStream[i]) wdStream[i] = nearestIn.d;
     }
   }
   for (let i = 0; i < WD_N * WD_N; i++) {

@@ -11,7 +11,7 @@ import { heightAt } from './terrain.js';
 import { LOC, roadsForEra, fieldsForEra, forestDensity } from './landuse.js';
 import { LAKE_SHORES, RIVER, STREAM_CHANNELS } from './riverzone.js';
 import { ROADS_OSM } from './geodata-osm.js';
-import { SAT_JPEG_B64 } from './sat2025.js';
+import { satelliteImage } from './satellite.js';
 import { clamp, lerp } from './util.js';
 
 const W = 768;                                   // baked map resolution
@@ -153,9 +153,9 @@ function bakeBase(era) {
 function ensureSat(onReady) {
   if (satImg || satLoading) return;
   satLoading = true;
-  const img = new Image();
-  img.onload = () => { satImg = img; bakes.delete(5); onReady(); };
-  img.src = 'data:image/jpeg;base64,' + SAT_JPEG_B64;
+  satelliteImage()
+    .then((img) => { satImg = img; bakes.delete(5); onReady(); })
+    .catch(() => { satLoading = false; });
 }
 
 // --- widget + overlay -------------------------------------------------------

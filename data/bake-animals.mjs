@@ -1,5 +1,5 @@
 // Inline the animal models the scene uses (assets-src/animals/*.glb) as base64
-// so the single-file artifact stays offline. Licences and authors are listed in
+// so the page works offline. Licences and authors are listed in
 // assets-src/animals/SOURCES.md and in the Chronicle's credits.
 import { readFileSync, writeFileSync } from 'fs';
 const USED = [

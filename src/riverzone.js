@@ -124,6 +124,33 @@ const lgDist = new Float32Array(LG_N * LG_N).fill(1e9);
   }
 })();
 
+// Every bucket in the (2r+1)² window around a cell, merged in search order
+// without repeats and kept, since neighbouring queries share the window.
+// null: nothing within reach.
+function windowCache(buckets, r) {
+  const cache = new Map();
+  // the cells whose window holds anything: a point far from all water is
+  // answered by one lookup
+  const reach = new Set();
+  for (const k of buckets.keys()) {
+    const bx = Math.round(k / 8192), bz = k - bx * 8192;
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) reach.add((bx + dx) * 8192 + bz + dz);
+  }
+  return (bx, bz) => {
+    const key = bx * 8192 + bz;
+    if (!reach.has(key)) return null;
+    let list = cache.get(key);
+    if (list === undefined) {
+      const seen = new Set();
+      for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+        const arr = buckets.get((bx + dx) * 8192 + bz + dz);
+        if (arr) for (const seg of arr) seen.add(seg);
+      }
+      cache.set(key, list = [...seen]);
+    }
+    return list;
+  };
+}
 const SHORE_BK = 24;
 const shoreBK = new Map();
 for (let k = 0; k < LAKE_SHORES.length; k++) {
@@ -161,20 +188,16 @@ function segmentDist2(x, z, a, b) {
   return (x - qx) ** 2 + (z - qz) ** 2;
 }
 
+const shoreWindow = windowCache(shoreBK, 2);
 export function lakeShoreDistAt(x, z) {
   const coarse = coarseShoreDist(x, z);
   if (coarse >= 32) return coarse;
   const bx = Math.floor(x / SHORE_BK), bz = Math.floor(z / SHORE_BK);
   let bd = 48 * 48;
-  const seen = new Set();
-  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-    const bucket = shoreBK.get((bx + dx) * 8192 + bz + dz);
-    if (!bucket) continue;
-    for (const seg of bucket) {
-      if (seen.has(seg)) continue;
-      seen.add(seg);
-      bd = Math.min(bd, segmentDist2(x, z, seg.a, seg.b));
-    }
+  const near = shoreWindow(bx, bz);
+  if (near) for (let i = 0; i < near.length; i++) {
+    const d2 = segmentDist2(x, z, near[i].a, near[i].b);
+    if (d2 < bd) bd = d2;
   }
   return bd < 48 * 48 ? Math.sqrt(bd) : coarse;
 }
@@ -556,14 +579,14 @@ function bucketsFor(chans) {
   const m = new Map();
   for (const chan of chans) {
     for (let i = 0; i < chan.samples.length - 1; i++) {
-      const a = chan.samples[i], b = chan.samples[i + 1];
+      const a = chan.samples[i], b = chan.samples[i + 1], seg = { chan, i };
       const bx0 = Math.floor(Math.min(a[0], b[0]) / BK), bx1 = Math.floor(Math.max(a[0], b[0]) / BK);
       const bz0 = Math.floor(Math.min(a[1], b[1]) / BK), bz1 = Math.floor(Math.max(a[1], b[1]) / BK);
       for (let bz = bz0; bz <= bz1; bz++) for (let bx = bx0; bx <= bx1; bx++) {
         const k = bx * 8192 + bz;
         let bucket = m.get(k);
         if (!bucket) m.set(k, bucket = []);
-        bucket.push({ chan, i });
+        bucket.push(seg);
       }
     }
   }
@@ -571,36 +594,21 @@ function bucketsFor(chans) {
 }
 const rivBK = bucketsFor([RIVER]);
 const strmBK = bucketsFor(STREAM_CHANNELS);
-// keys of every bucket with a segment within the 7x7 search window: a point
-// far from all water answers with ONE lookup instead of 49
-function reachSet(m) {
-  const r = new Set();
-  for (const k of m.keys()) {
-    const bx = Math.round(k / 8192), bz = k - bx * 8192;
-    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) r.add((bx + dx) * 8192 + (bz + dz));
-  }
-  return r;
-}
-const REACH = new Map();
+const reachWindow = new Map([[rivBK, windowCache(rivBK, 3)], [strmBK, windowCache(strmBK, 3)]]);
 function nearest(m, x, z, channel = null, not = null) {
-  const bx = Math.floor(x / BK), bz = Math.floor(z / BK);
-  let reach = REACH.get(m);
-  if (!reach) REACH.set(m, reach = reachSet(m));
-  if (!reach.has(bx * 8192 + bz)) return null;
+  const near = reachWindow.get(m)(Math.floor(x / BK), Math.floor(z / BK));
+  if (!near) return null;
   let bseg = null, bu = 0, bd = QUERY_R * QUERY_R;
-  for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
-    const arr = m.get((bx + dx) * 8192 + (bz + dz));
-    if (!arr) continue;
-    for (const seg of arr) {
-      if (channel && seg.chan !== channel) continue;
-      if (not && seg.chan === not.chan && Math.abs(seg.chan.sampleS[seg.i] - not.s) < not.gap) continue;
-      const a = seg.chan.samples[seg.i], b = seg.chan.samples[seg.i + 1];
-      const sx = b[0] - a[0], sz = b[1] - a[1], sl2 = sx * sx + sz * sz;
-      const u = clamp(((x - a[0]) * sx + (z - a[1]) * sz) / (sl2 || 1), 0, 1);
-      const qx = a[0] + sx * u, qz = a[1] + sz * u;
-      const d2 = (qx - x) ** 2 + (qz - z) ** 2;
-      if (d2 < bd) { bd = d2; bseg = seg; bu = u; }
-    }
+  for (let n = 0; n < near.length; n++) {
+    const seg = near[n];
+    if (channel && seg.chan !== channel) continue;
+    if (not && seg.chan === not.chan && Math.abs(seg.chan.sampleS[seg.i] - not.s) < not.gap) continue;
+    const a = seg.chan.samples[seg.i], b = seg.chan.samples[seg.i + 1];
+    const sx = b[0] - a[0], sz = b[1] - a[1], sl2 = sx * sx + sz * sz;
+    const u = clamp(((x - a[0]) * sx + (z - a[1]) * sz) / (sl2 || 1), 0, 1);
+    const qx = a[0] + sx * u, qz = a[1] + sz * u;
+    const d2 = (qx - x) ** 2 + (qz - z) ** 2;
+    if (d2 < bd) { bd = d2; bseg = seg; bu = u; }
   }
   if (!bseg) return null;
   const a = bseg.chan.samples[bseg.i], b = bseg.chan.samples[bseg.i + 1];

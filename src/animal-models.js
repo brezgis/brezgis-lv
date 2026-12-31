@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { ANIMAL_GLB } from './animal-assets.js';
+import { loadAnimalData } from './assets.js';
 
 // file, h = height in metres the model is scaled to (its bounding box top),
 // coat = material colours, tint = multiply a textured model's colour
@@ -128,7 +128,9 @@ function bytes(b64) {
 // Parse every embedded model. Resolves when they can be instanced.
 export async function loadAnimalModels() {
   const loader = new GLTFLoader();
-  await Promise.all(Object.entries(ANIMAL_GLB).map(async ([name, b64]) => {
+  let glb = {};
+  try { glb = await loadAnimalData(); } catch (e) { console.warn('animal models did not download, keeping the procedural ones:', e.message); }
+  await Promise.all(Object.entries(glb).map(async ([name, b64]) => {
     try {
       const gltf = await loader.parseAsync(bytes(b64), '');
       if (name === 'elephant') mammothify(gltf.scene);

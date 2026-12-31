@@ -21,6 +21,7 @@
 //    and sky as seen in the water — the main cue that water is water),
 //    falling back to the sky cube where the mirror's level doesn't apply.
 import * as THREE from 'three';
+import { chunkInstanced } from './chunks.js';
 import { RIVER, STREAM_CHANNELS, LAKE_SHORES, riverAt, setPond, waterLevelAt, lakeAt as lakeAtFn } from './riverzone.js';
 import { shoreBodies, waterSampleOf, LAKE_DRIFT } from './shore.js';
 import { LOC } from './landuse.js';
@@ -535,6 +536,7 @@ function buildLilies() {
       fl.setColorAt(i, yellow ? c.setRGB(0.95, 0.8, 0.15) : c.setRGB(0.95, 0.95, 0.9));
     });
     fl.count = flowers.length; fl.computeBoundingSphere(); fl.name = 'lily-flowers'; }
+  chunkInstanced(padsLake, { range: 900 }); chunkInstanced(padsPond, { range: 900 }); chunkInstanced(fl, { range: 250 });
   group.add(padsLake, padsPond, fl);
   console.log(`[boot] water-lilies: ${pads.length} pads, ${flowers.length} flowers`);
   return {
@@ -619,6 +621,39 @@ function nearestWater(x, z) {
     if (d < bd) { bd = d; lvl = p[2]; }
   }
   return { d: Math.max(0, bd), level: lvl };
+}
+
+// Is any water on screen? The GPU counts whether a single sample of the water
+// survived the depth test in the main view, trees and hills included, and the
+// answer is read a frame or two later without waiting for it. The mirror is a
+// second drawing of the whole landscape, so it is only made when it shows.
+function makeWaterSight(meshes, isMainView) {
+  const HOLD = 700;                       // ms the mirror stays on after the water is last seen
+  let gl = null, lastSeen = performance.now(), open = null;
+  const free = [], waiting = [];
+  for (const m of meshes) {
+    m.onBeforeRender = (renderer, scene, camera) => {
+      if (open || waiting.length > 8 || !isMainView(renderer, camera)) return;
+      gl = gl || renderer.getContext();
+      open = free.pop() || gl.createQuery();
+      gl.beginQuery(gl.ANY_SAMPLES_PASSED, open);
+    };
+    m.onAfterRender = () => {
+      if (!open) return;
+      gl.endQuery(gl.ANY_SAMPLES_PASSED);
+      waiting.push(open); open = null;
+    };
+  }
+  return () => {
+    const now = performance.now();
+    while (waiting.length && gl.getQueryParameter(waiting[0], gl.QUERY_RESULT_AVAILABLE)) {
+      const q = waiting.shift();
+      if (gl.getQueryParameter(q, gl.QUERY_RESULT)) lastSeen = now;
+      free.push(q);
+    }
+    // a context that never answers keeps the mirror on
+    return waiting.length > 8 || now - lastSeen < HOLD;
+  };
 }
 
 export function buildWater() {
@@ -718,14 +753,26 @@ export function buildWater() {
     for (const m of mats) m.userData.u.uSkyCube.value = tex;
   }
   // called by main before the frame: mirror the world at the nearest water
-  let reflK = 0;
+  let reflK = 0, mainCamera = null, wasInSight = true, mirrorEvery = 1;
+  const mirroredAt = new THREE.Quaternion();
+  // frames until the mirror is due again; at once if the view has turned
+  const mirrorDue = (camera) => (mirroredAt.angleTo(camera.quaternion) > 0.02 ? 1 : mirrorEvery);
+  const waterInSight = makeWaterSight([surface, pond], (r, cam) => cam === mainCamera);
   function updateReflection(renderer, scene, camera, hide, dt = 1 / 60) {
+    mainCamera = camera;
+    const inSight = waterInSight();
     const c = camera.position;
     const nw = nearestWater(c.x, c.z);
+    mirroredAt.copy(camera.quaternion);
+    // across a field the reflection hardly changes from one frame to the next
+    mirrorEvery = nw.d < 40 ? 1 : nw.d < 110 ? 2 : 3;
     const above = nw.level === null ? 1e9 : c.y - nw.level;
     const want = nw.level !== null && above > 0.05 && above < 260 && nw.d < 700 ? 1 : 0;
     reflK += (want - reflK) * Math.min(1, dt * 3);
-    const on = reflK > 0.02 && reflector.render(renderer, scene, camera, nw.level, [group, ...hide]);
+    if (inSight && !wasInSight) reflK = want;     // water coming into view already mirrors
+    wasInSight = inSight;
+    api.mirrorOn = inSight && reflK > 0.02;       // read by data/passprobe.mjs
+    const on = inSight && reflK > 0.02 && reflector.render(renderer, scene, camera, nw.level, [group, ...hide]);
     for (const m of mats) {
       const u = m.userData.u;
       u.uReflOn.value = on ? reflK * (1 - smoothstep(350, 700, nw.d)) : 0;
@@ -733,6 +780,7 @@ export function buildWater() {
       u.uReflMatrix.value.copy(reflector.tm);
     }
   }
-  return { group, pond, pondLevel, tick, setEra, applyEnvMap, updateReflection, surface,
-    setReflectionScale: (k) => reflector.setScale(k) };
+  const api = { group, pond, pondLevel, tick, setEra, applyEnvMap, updateReflection, mirrorDue, surface,
+    setReflectionScale: (k) => reflector.setScale(k), mirrorOn: true };
+  return api;
 }

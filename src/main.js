@@ -16,12 +16,14 @@ import { loadAnimalModels } from './animal-models.js';
 import { Effects } from './effects.js';
 import { Ambience } from './audio.js';
 import { Rig } from './rig.js';
+import { updateChunks } from './chunks.js';
 import { buildMinimap } from './minimap.js';
+import { satelliteImage } from './satellite.js';
 import { LOC } from './landuse.js';
-import { setMaxAnisotropy, smoothstep } from './util.js';
+import { setMaxAnisotropy, smoothstep, clamp } from './util.js';
 import { MAT, WINDOW_GLOW } from './textures.js';
 import { RIVER_PTS, LAKES } from './geodata.js';
-import { ERAS, SOURCES, INTRO, eraText } from './content.js';
+import { ERAS, SOURCES, eraText } from './content.js';
 
 const S = LOC.STEAD;
 const $ = (id) => document.getElementById(id);
@@ -66,32 +68,12 @@ const KEYCHIPS = {
     walk: [['WASD', 'walk'], ['Shift', 'sprint'], ['Space ×2', 'fly']],
   },
 };
-let lang = 'lv';
-try { lang = localStorage.getItem('brezgi-lang') === 'en' ? 'en' : 'lv'; } catch { /* storage may be unavailable for local files */ }
-
-// The welcome card: a short read that fits the loading time; once the world
-// is built, "Step in" (or Enter) dismisses it. Automated browsers skip it.
-let stageKey = null;
-function renderIntro() {
-  const T = INTRO[lang];
-  const k = $('intro-kicker'), tx = $('intro-text'), how = $('intro-how'), en = $('intro-enter'), lb = $('intro-lang');
-  if (!tx) return;
-  k.textContent = T.kicker;
-  tx.innerHTML = T.paras.map((p) => `<p>${p}</p>`).join('');
-  how.textContent = TOUCH ? T.howTouch : T.how;
-  en.textContent = T.enter + ' →';
-  lb.textContent = lang === 'lv' ? 'EN' : 'LV';
-  const st = $('loader-status');
-  if (st) st.textContent = stageKey ? T.stages[stageKey] : (st.textContent ? T.loading : '');
-}
-renderIntro();
-if (!navigator.webdriver) document.body.classList.add('intro');
-$('intro-lang')?.addEventListener('click', () => {
-  lang = lang === 'lv' ? 'en' : 'lv';
-  try { localStorage.setItem('brezgi-lang', lang); } catch { /* optional */ }
-  renderIntro();
-  window.__applyLang?.(lang);
-});
+// The welcome card is drawn by intro.js, which runs before this file has even
+// downloaded. "Step in" (or Enter) dismisses it once the world is built.
+// Automated browsers skip it.
+const intro = window.__intro;
+let lang = intro.lang;
+intro.onLang = (l) => { lang = l; window.__applyLang?.(l); };
 
 // Boot stages and the diamond each one lights: earlier diamonds turn gold,
 // the current one pulses (a compositor animation, so it keeps going even
@@ -108,9 +90,8 @@ const progress = (key) => {
   const now = performance.now();
   if (bootT0) console.log(`[boot] +${((now - bootT0) / 1000).toFixed(2)}s — ${key}`);
   else bootT0 = now;
-  stageKey = key;
-  const el = $('loader-status');
-  if (el) el.textContent = INTRO[lang].stages[key];
+  intro.stage = key;
+  intro.render();
   lightDiamonds(STAGE_DIAMOND[key]);
   return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 };
@@ -579,8 +560,12 @@ async function boot() {
         const u = DUR ? Math.min(1, (performance.now() - t0) / DUR) : 1;
         const e = u < 0.5 ? 2 * u * u : -1 + (4 - 2 * u) * u;
         yearEl.textContent = fmtYear(Math.round(fromYear + (toYear - fromYear) * e));
-        if (u < 1) requestAnimationFrame(spin);
-        else setTimeout(lift, 260);           // let the landed year be read
+        if (u < 1) { requestAnimationFrame(spin); return; }
+        // let the landed year be read; for 2025 also wait for the ground
+        // photograph, though not for ever on a very slow line
+        const read = new Promise((r) => setTimeout(r, 260));
+        const photo = era === 5 ? Promise.race([satelliteImage().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]) : null;
+        Promise.all([read, photo]).then(lift);
       };
       spin();
     }, 500);
@@ -726,7 +711,8 @@ async function boot() {
     renderKeys();
     renderMode();
     renderEraText(currentEra);
-    renderIntro();
+    intro.lang = l;
+    intro.render();
     if (minimap) minimap.onLang();
   }
   window.__applyLang = setLang;
@@ -814,8 +800,8 @@ async function boot() {
     canvas.focus?.();
   };
   const showEnter = () => {
-    stageKey = null;
-    $('loader-status').textContent = '';
+    intro.stage = null;
+    intro.render();
     lightDiamonds(5);
     $('loader').classList.add('ready');   // the landscape shows through the card
     const btn = $('intro-enter');
@@ -868,19 +854,27 @@ async function boot() {
       gov.shadowTick = 1e9;
     }
   }
+  // the rung this machine settled on, so the next visit starts there
+  function rememberGov() {
+    try { localStorage.setItem('brezgi-quality', String(gov.level)); } catch { /* optional */ }
+  }
   function govern(dt) {
+    if (introOpen) { gov.acc = 0; gov.frames = 0; return; }   // the eras are being built behind the card
     if (performance.now() < gov.holdUntil) { gov.acc = 0; gov.frames = 0; return; }
     gov.acc += dt; gov.frames++;
-    if (gov.acc < 3) return;
+    // the first seconds are judged quickly, so a slower machine is not left
+    // stuttering while the settings step down one rung at a time
+    if (gov.acc < (gov.settled ? 3 : 1)) return;
     const fps = gov.frames / gov.acc;
     gov.fps = fps;
     gov.upgradeCooldown = Math.max(0, gov.upgradeCooldown - gov.acc);
     gov.acc = 0; gov.frames = 0;
     if (fps < 34 && gov.level < GOV_STEPS.length - 1) {
-      gov.level++;
+      gov.level = Math.min(GOV_STEPS.length - 1, gov.level + (fps < 16 ? 3 : fps < 25 ? 2 : 1));
       gov.highSamples = 0;
       gov.upgradeCooldown = 30;
       applyGov(GOV_STEPS[gov.level]);
+      rememberGov();
     } else if (fps >= 55 && gov.level > 0 && gov.upgradeCooldown === 0) {
       // Four comfortable samples (12s) plus a 30s post-change cooldown keep
       // the optional map-size rung from oscillating around a single sample.
@@ -889,17 +883,43 @@ async function boot() {
         gov.highSamples = 0;
         gov.upgradeCooldown = 30;
         applyGov(GOV_STEPS[gov.level]);
+        rememberGov();
       }
     } else {
       gov.highSamples = 0;
+      gov.settled = true;
     }
+    if (fps >= 34) gov.settled = true;
   }
   // phones and tablets start a rung lower (their screens run at 3x and the
   // GPUs are smaller) and climb back up if the frame rate allows
-  if (TOUCH) { gov.level = 3; applyGov(GOV_STEPS[3]); }
+  if (TOUCH) gov.level = 3;
+  if (!navigator.webdriver) {
+    try {
+      const seen = parseInt(localStorage.getItem('brezgi-quality'), 10);
+      // one rung better than last time, in case that was a busy moment
+      if (seen >= 0 && seen < GOV_STEPS.length) gov.level = Math.max(1, seen - 1);
+    } catch { /* optional */ }
+  }
+  if (gov.level !== 1) applyGov(GOV_STEPS[gov.level]);
   window.__gov = gov;
   window.__renderer = renderer;
   window.__shadow = sky.shadowInfo;
+
+  // Lamplight in house windows: comes up around sunset, burns through the
+  // night and into dawn. Strength and colour follow the century: tallow and
+  // candles in 1860, kerosene lamps in 1935 (rural Vidzeme was not yet
+  // electrified), electric light in 2025. AD 950 houses had no windows;
+  // their light is the hearth fires.
+  const LAMPS = {
+    3: { k: 0.5, color: new THREE.Color(0xff8f34) },
+    4: { k: 0.72, color: new THREE.Color(0xffa043) },
+    5: { k: 1.15, color: new THREE.Color(0xffd6a4) },
+  };
+
+  // Everything frame() reads must be defined above the loop's start: the first
+  // frames run while boot() is still waiting further down.
+  const TALLEST = 45;                    // clears every tree, spire and tower
 
   // three's WebGLAnimation requests the NEXT frame after this callback
   // returns, so a single uncaught throw in here stops the world for good —
@@ -989,16 +1009,6 @@ async function boot() {
   if (introOpen) showEnter();
   prepGen = prepAll();
 
-  // Lamplight in house windows: comes up around sunset, burns through the
-  // night and into dawn. Strength and colour follow the century: tallow and
-  // candles in 1860, kerosene lamps in 1935 (rural Vidzeme was not yet
-  // electrified), electric light in 2025. AD 950 houses had no windows;
-  // their light is the hearth fires.
-  const LAMPS = {
-    3: { k: 0.5, color: new THREE.Color(0xff8f34) },
-    4: { k: 0.72, color: new THREE.Color(0xffa043) },
-    5: { k: 1.15, color: new THREE.Color(0xffd6a4) },
-  };
   function lampLight() {
     const lamp = LAMPS[currentEra];
     const st = sky.state;
@@ -1007,6 +1017,25 @@ async function boot() {
     MAT.glassLit.emissiveIntensity = k;
     WINDOW_GLOW.k.value = k;
     if (lamp) { MAT.glassLit.emissive.copy(lamp.color); WINDOW_GLOW.color.value.copy(lamp.color); }
+  }
+
+  // Depth precision falls with (distance squared / near plane): at 0.5 m the
+  // depth buffer cannot tell apart surfaces half a metre from each other 2 km
+  // away, so from the air roads, fields and shores shimmered through one
+  // another. Nothing is close to a camera high above the ground, so there the
+  // near plane moves out. Rising ground around the camera counts too.
+  function updateNear(p, agl) {
+    let clear = agl;
+    if (agl > TALLEST) for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, y = meshHeightAt(p.x + Math.cos(a) * 90, p.z + Math.sin(a) * 90);
+      if (Number.isFinite(y)) clear = Math.min(clear, p.y - y);
+    }
+    const near = clamp((clear - TALLEST) * 0.3, 0.5, 60);
+    // small steps are left alone, so the depth of a still scene stays put
+    if (Math.abs(near - camera.near) < camera.near * 0.08 && near !== 0.5) return;
+    if (near === camera.near) return;
+    camera.near = near;
+    camera.updateProjectionMatrix();
   }
 
   function frame() {
@@ -1061,6 +1090,8 @@ async function boot() {
     // the altitude curves; a failed sample conservatively keeps ground LOD.
     const agl = Number.isFinite(focus.y) && Number.isFinite(terrainY)
       ? Math.min(2000, Math.max(0, focus.y - terrainY)) : 0;
+    updateNear(focus, agl);
+    updateChunks(focus);
     // shadow cadence: the pass costs as much as the main render — 20Hz is
     // visually identical for a slow-moving sun. The shadow rig only MOVES on
     // refresh frames (sky.update) so matrix and map always agree.
@@ -1103,7 +1134,7 @@ async function boot() {
     }
     // the water's planar mirror (grass is sub-pixel in a half-res reflection)
     gov.reflAcc = (gov.reflAcc || 0) + dt;
-    if (++gov.reflTick >= (gov.reflEvery || 1)) {
+    if (++gov.reflTick >= Math.max(gov.reflEvery || 1, water.mirrorDue(camera))) {
       water.updateReflection(renderer, scene, camera, reflHide, gov.reflAcc);
       gov.reflTick = 0; gov.reflAcc = 0;
     }

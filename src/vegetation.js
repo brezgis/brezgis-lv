@@ -16,6 +16,7 @@ import { BUILDINGS_OSM, DWELLINGS_OSM } from './geodata-osm.js';
 import { HM_SPAN, HM_OFF_X, HM_OFF_Z } from './heightmap.js';
 import { makeNoise, clamp, smoothstep, canvasTexture, mulberry32 } from './util.js';
 import { SPECIES, buildTree, buildFern, buildLog, buildStump, buildBoulder } from './treegen.js';
+import { chunkInstanced } from './chunks.js';
 import { captureTwigAtlas, captureImpostorAtlas } from './capture.js';
 
 // one shared wind clock for every plant in the world
@@ -316,13 +317,30 @@ function unionRoadClear(x, z, margin = 0) {
 
 // Static vegetation is built before the era footprint registry is warm.
 // Query the canonical modern rectangles directly for those passes.
+// Bucketed by bounding circle, so a query only meets buildings close by.
+const OSM_CELL = 64, OSM_BK = new Map();
+for (const [bx, bz, w, d, rot] of BUILDINGS_OSM) {
+  const r = Math.hypot(w, d) * 0.5;
+  const b = { bx, bz, w, d, r, c: Math.cos(-rot), s: Math.sin(-rot) };
+  for (let iz = Math.floor((bz - r) / OSM_CELL); iz <= Math.floor((bz + r) / OSM_CELL); iz++) {
+    for (let ix = Math.floor((bx - r) / OSM_CELL); ix <= Math.floor((bx + r) / OSM_CELL); ix++) {
+      const k = ix * 8192 + iz;
+      if (!OSM_BK.has(k)) OSM_BK.set(k, []);
+      OSM_BK.get(k).push(b);
+    }
+  }
+}
 function osmBuildingAt(x, z, margin = 0) {
-  for (const [bx, bz, w, d, rot] of BUILDINGS_OSM) {
-    if (Math.hypot(x - bx, z - bz) > Math.hypot(w, d) * 0.5 + margin) continue;
-    const dx = x - bx, dz = z - bz;
-    const c = Math.cos(-rot), s = Math.sin(-rot);
-    const u = dx * c - dz * s, v = dx * s + dz * c;
-    if (Math.abs(u) < w * 0.5 + margin && Math.abs(v) < d * 0.5 + margin) return true;
+  for (let iz = Math.floor((z - margin) / OSM_CELL); iz <= Math.floor((z + margin) / OSM_CELL); iz++) {
+    for (let ix = Math.floor((x - margin) / OSM_CELL); ix <= Math.floor((x + margin) / OSM_CELL); ix++) {
+      const list = OSM_BK.get(ix * 8192 + iz);
+      if (list) for (const b of list) {
+        const dx = x - b.bx, dz = z - b.bz;
+        if (dx * dx + dz * dz > (b.r + margin) ** 2) continue;
+        const u = dx * b.c - dz * b.s, v = dx * b.s + dz * b.c;
+        if (Math.abs(u) < b.w * 0.5 + margin && Math.abs(v) < b.d * 0.5 + margin) return true;
+      }
+    }
   }
   return false;
 }
@@ -1420,7 +1438,7 @@ export function* buildVegetationJob(scene, renderer) {
     reeds.count = i;
     reeds.instanceMatrix.needsUpdate = true;
     refreshBounds(reeds);
-    group.add(reeds);
+    group.add(chunkInstanced(reeds, { range: 1500, pad: 3 }));
 
     // washed gravel bars: the stones follow the SAME rugged riverzone rows as
     // the water skirt, so a bar reach reads stony in the paint, the collar
@@ -1507,8 +1525,8 @@ export function* buildVegetationJob(scene, renderer) {
     ], 1878);
     placeStones(pebbles, pebbleList, 0.55);
     placeStones(cobbles, cobbleList, 0.6);
-    group.add(pebbles);
-    group.add(cobbles);
+    group.add(chunkInstanced(pebbles, { range: 300 }));
+    group.add(chunkInstanced(cobbles, { range: 500 }));
 
     // Sparse flood debris at eroding outer-bend toes. Reuse the existing log
     // assets and cap the whole static dressing at 150 instances.
@@ -1859,9 +1877,7 @@ export function* buildVegetationJob(scene, renderer) {
     placeWet(sedges, sedgeCands, SEDGE_CAP);
     placeWet(cattails, cattailCands, CATTAIL_CAP);
     placeWet(irises, irisCands, IRIS_CAP);
-    group.add(sedges);
-    group.add(cattails);
-    group.add(irises);
+    for (const m of [sedges, cattails, irises]) group.add(chunkInstanced(m, { range: 1200, pad: 3 }));
   }
 
   // day-night tint for the unlit far impostors (sun colour × ambient level)

@@ -1,3 +1,5 @@
+<div align="center">
+
 # Brezgi, a Latvian village through time
 
 This is a digital twin of the landscape around the Brezgi farmstead in Taurene, Latvia, shown at six moments from the end
@@ -5,17 +7,47 @@ of the last ice age to 2025. You fly or walk through it in the browser.
 
 **Step in at [lv.brezgis.com](https://lv.brezgis.com).**
 
-![The same spot at Brezgi in AD 50, 950, 1860 and 2025, as the timeline moves along](docs/demo.webp)
+<img src="docs/demo.webp" alt="The same spot at Brezgi in AD 50, 950, 1860 and 2025, as the timeline moves along" width="100%">
+
+</div>
 
 > *“Senāk mežos te ganījās tauri. Izzuda tauri, tik palika vārds”*
 > Kārlis Bormanis, 1925
 
-| | |
-|---|---|
-| ![An Early Iron Age farm by the river with a fire burning](docs/farm.webp) | ![Gliding over a wattle fence to a log storehouse on posts](docs/yard.webp) |
-| Around AD 50, a small farm keeps its fire going beside the Gauja. | Around AD 950, a wattle fence rings the log houses of a Latgalian farmstead. |
-| ![Gliding low over the river towards the wooded bank](docs/river.webp) | ![The old manor house with its red roof, behind a field of grain](docs/manor.webp) |
-| You can fly low over the river and watch the trees reflected in it. | In 1860 the old manor house of Nēķens looks out over fields of grain. |
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+
+<img src="docs/farm.webp" alt="An Early Iron Age farm by the river with a fire burning" width="100%">
+
+Around AD 50, a small farm keeps its fire going beside the Gauja.
+
+</td>
+<td width="50%" align="center" valign="top">
+
+<img src="docs/yard.webp" alt="Gliding over a wattle fence to a log storehouse on posts" width="100%">
+
+Around AD 950, a wattle fence rings the log houses of a Latgalian farmstead.
+
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+
+<img src="docs/river.webp" alt="Gliding low over the river towards the wooded bank" width="100%">
+
+You can fly low over the river and watch the trees reflected in it.
+
+</td>
+<td width="50%" align="center" valign="top">
+
+<img src="docs/manor.webp" alt="The old manor house with its red roof, behind a field of grain" width="100%">
+
+In 1860 the old manor house of Nēķens looks out over fields of grain.
+
+</td>
+</tr>
+</table>
 
 | Era | Scene |
 |---|---|
